@@ -1,0 +1,69 @@
+@page "/ngo/matches"
+@inherits RolePage
+@inject NgoApi Api
+
+<div class="page-head">
+    <h1>AI matches for you</h1>
+    <button class="btn btn-ghost" @onclick="Load">Refresh</button>
+</div>
+<p class="muted">Our matching agent ranks new donations by food type, quantity vs your capacity, distance, timing and your past deliveries.</p>
+
+<PageMessages Busy="Busy" Error="@Error" Info="@Info" OfflineSince="OfflineSince" />
+
+@if (items is { Count: 0 } && !Busy)
+{
+    <div class="empty">No matches yet. New ones appear here live.</div>
+}
+
+<div class="cards">
+    @foreach (var m in items ?? [])
+    {
+        <article class="card match">
+            <div class="card-top">
+                <h3>@m.DonationTitle</h3>
+                <span class="score" title="Match score out of 100">@m.Score.ToString("0")</span>
+            </div>
+            <p>@m.Reason</p>
+            <p class="muted small">Ranked by @(m.Source == "AI" ? "AI agent (Semantic Kernel + RAG)" : "matching rules") · @Display.Local(m.CreatedAt)</p>
+            @if (requested.Contains(m.DonationId))
+            {
+                <span class="badge badge-amber">Requested</span>
+            }
+            else
+            {
+                <button class="btn btn-primary" @onclick="() => Request(m)">Request this food</button>
+            }
+        </article>
+    }
+</div>
+
+@code {
+    protected override Role? RequiredRole => Role.Ngo;
+
+    private List<MatchDto>? items;
+    private readonly HashSet<Guid> requested = [];
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        Live.MatchSuggested += OnMatch;
+        await Load();
+    }
+
+    private async Task Load() => items = await LoadWithOfflineAsync("ngo.matches", Api.GetMatchesAsync);
+
+    private void OnMatch(MatchDto m) => OnUi(() =>
+    {
+        items ??= [];
+        items.RemoveAll(x => x.DonationId == m.DonationId);
+        items.Insert(0, m);
+        Info = $"New match: {m.DonationTitle}";
+    });
+
+    private async Task Request(MatchDto m) => await RunAsync(async () =>
+    {
+        await Api.RequestAsync(m.DonationId, "Requested from AI match");
+        requested.Add(m.DonationId);
+    }, "Request sent.");
+
+    public override void Dispose() => Live.MatchSuggested -= OnMatch;
+}

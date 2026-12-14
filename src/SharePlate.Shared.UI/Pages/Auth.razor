@@ -1,0 +1,53 @@
+@page "/"
+@page "/login"
+@inject AuthApi Api
+@inject AuthSession Session
+@inject NavigationManager Nav
+
+<div class="auth-wrap">
+    <section class="auth-card">
+        <h1>Welcome to SharePlate</h1>
+        <p class="muted">Surplus food from restaurants, delivered to people who need it.</p>
+
+        <EditForm Model="model" OnValidSubmit="SignIn" FormName="login">
+            <label>Email <InputText @bind-Value="model.Email" type="email" autocomplete="username" /></label>
+            <label>Password <InputText @bind-Value="model.Password" type="password" autocomplete="current-password" /></label>
+            <PageMessages Busy="busy" Error="@error" />
+            <button class="btn btn-primary btn-block" disabled="@busy">Sign in</button>
+        </EditForm>
+
+        <p class="muted center">New here? <a href="register">Create an account</a></p>
+    </section>
+</div>
+
+@code {
+    private readonly LoginModel model = new();
+    private bool busy;
+    private string? error;
+
+    private sealed class LoginModel
+    {
+        public string Email { get; set; } = "";
+        public string Password { get; set; } = "";
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Session.EnsureLoadedAsync();
+        if (Session.IsSignedIn) Nav.NavigateTo(Session.HomePath, replace: true);
+    }
+
+    private async Task SignIn()
+    {
+        busy = true; error = null;
+        try
+        {
+            var auth = await Api.LoginAsync(new LoginRequest(model.Email, model.Password));
+            await Session.SignInAsync(auth);
+            Nav.NavigateTo(Session.HomePath, replace: true);
+        }
+        catch (ApiException ex) { error = ex.Message; }
+        catch (HttpRequestException) { error = "Cannot reach the server."; }
+        finally { busy = false; }
+    }
+}

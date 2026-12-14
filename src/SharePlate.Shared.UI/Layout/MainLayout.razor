@@ -1,0 +1,62 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject AuthSession Session
+@inject LiveUpdates Live
+@inject NavigationManager Nav
+
+<div class="app">
+    <header class="topbar">
+        <a class="brand" href="">
+            <span class="brand-mark" aria-hidden="true">●</span> SharePlate
+        </a>
+        @if (Session.IsSignedIn)
+        {
+            <nav class="tabs">
+                @switch (Session.Role)
+                {
+                    case Role.Donor:
+                        <NavLink href="donor/donations">My donations</NavLink>
+                        <NavLink href="donor/new">List food</NavLink>
+                        break;
+                    case Role.Ngo:
+                        <NavLink href="ngo/available">Available</NavLink>
+                        <NavLink href="ngo/matches">AI matches</NavLink>
+                        <NavLink href="ngo/pickups">Pickups</NavLink>
+                        break;
+                    case Role.Admin:
+                        <NavLink href="admin" Match="NavLinkMatch.All">Dashboard</NavLink>
+                        <NavLink href="admin/ngos">NGOs</NavLink>
+                        break;
+                }
+                <NavLink href="notifications">Alerts</NavLink>
+            </nav>
+            <div class="user">
+                <span class="live-dot @(Live.IsConnected ? "on" : "")" title="@(Live.IsConnected ? "Live updates on" : "Live updates off")"></span>
+                <span class="user-name">@Session.Current!.FullName</span>
+                <button class="btn btn-ghost" @onclick="SignOut">Sign out</button>
+            </div>
+        }
+    </header>
+    <main class="content">
+        @Body
+    </main>
+</div>
+
+@code {
+    protected override async Task OnInitializedAsync()
+    {
+        Session.Changed += Refresh;
+        await Session.EnsureLoadedAsync();
+    }
+
+    private void Refresh() => _ = InvokeAsync(StateHasChanged);
+
+    private async Task SignOut()
+    {
+        await Live.DisconnectAsync();
+        await Session.SignOutAsync();
+        Nav.NavigateTo("/login");
+    }
+
+    public void Dispose() => Session.Changed -= Refresh;
+}

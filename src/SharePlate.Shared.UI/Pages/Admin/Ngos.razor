@@ -1,0 +1,46 @@
+@page "/admin/ngos"
+@inherits RolePage
+@inject AdminApi Api
+
+<h1>NGOs</h1>
+<p class="muted">Verify NGOs before they can request food. Verified NGOs enter the AI matching pool.</p>
+<PageMessages Busy="Busy" Error="@Error" Info="@Info" />
+
+<div class="table-wrap panel">
+    <table>
+        <thead><tr><th>Name</th><th>City</th><th>Capacity</th><th>Accepts</th><th>Hours</th><th>Status</th><th></th></tr></thead>
+        <tbody>
+            @foreach (var o in items)
+            {
+                <tr>
+                    <td>@o.Name</td>
+                    <td>@o.City</td>
+                    <td>@o.CapacityKgPerDay.ToString("0") kg/day</td>
+                    <td>@string.Join(", ", o.AcceptedFoodTypes.Select(Display.Food))</td>
+                    <td>@o.PickupStartHour:00–@o.PickupEndHour:00</td>
+                    <td>@if (o.IsVerified) { <span class="badge badge-green">Verified</span> } else { <span class="badge badge-amber">Pending</span> }</td>
+                    <td>
+                        @if (!o.IsVerified)
+                        {
+                            <button class="btn btn-primary small" @onclick="() => Verify(o.Id)">Verify</button>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+@code {
+    protected override Role? RequiredRole => Role.Admin;
+
+    private List<OrganizationDto> items = [];
+
+    protected override Task OnPageInitializedAsync() => RunAsync(async () => items = await Api.GetOrganizationsAsync());
+
+    private Task Verify(Guid id) => RunAsync(async () =>
+    {
+        await Api.VerifyAsync(id);
+        items = await Api.GetOrganizationsAsync();
+    }, "NGO verified.");
+}

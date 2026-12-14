@@ -1,0 +1,114 @@
+@page "/ngo/available"
+@inherits RolePage
+@inject NgoApi Api
+
+<div class="page-head">
+    <h1>Available food</h1>
+    <div class="filters">
+        <select @bind="foodType" @bind:after="Load">
+            <option value="">All food types</option>
+            @foreach (var t in Enum.GetValues<FoodType>())
+            {
+                <option value="@t">@Display.Food(t)</option>
+            }
+        </select>
+        <select @bind="city" @bind:after="Load">
+            <option value="">All cities</option>
+            @foreach (var c in Cities.All)
+            {
+                <option value="@c.Name">@c.Name</option>
+            }
+        </select>
+    </div>
+</div>
+
+@if (org is { IsVerified: false })
+{
+    <div class="msg msg-warn">Your NGO is waiting for admin verification. You can browse, but requests unlock after verification.</div>
+}
+@if (newCount > 0)
+{
+    <button class="msg msg-ok link" @onclick="Load">@newCount new donation(s) just posted — tap to refresh</button>
+}
+<PageMessages Busy="Busy" Error="@Error" Info="@Info" OfflineSince="OfflineSince" />
+
+@if (items is { Count: 0 } && !Busy)
+{
+    <div class="empty">No food available right now. You'll see new listings here live.</div>
+}
+
+<div class="cards">
+    @foreach (var d in items ?? [])
+    {
+        <article class="card">
+            <div class="card-top">
+                <h3>@d.Title</h3>
+                <StatusBadge Status="d.FoodType" />
+            </div>
+            <p class="muted">@d.QuantityKg.ToString("0.#") kg · @d.Servings servings · @d.City</p>
+            <p class="muted small">@d.PickupAddress · <strong>@Display.TimeLeft(d.ExpiresAt)</strong></p>
+            @if (!string.IsNullOrWhiteSpace(d.Description))
+            {
+                <p class="small">@d.Description</p>
+            }
+            <div class="row-actions">
+                @if (requested.Contains(d.Id))
+                {
+                    <span class="badge badge-amber">Requested</span>
+                }
+                else
+                {
+                    <input class="note" placeholder="Note to donor (optional)" @bind="notes[d.Id]" />
+                    <button class="btn btn-primary" disabled="@(org is { IsVerified: false })" @onclick="() => Request(d)">Request</button>
+                }
+            </div>
+        </article>
+    }
+</div>
+
+@code {
+    protected override Role? RequiredRole => Role.Ngo;
+
+    private List<DonationDto>? items;
+    private OrganizationDto? org;
+    private FoodType? foodType;
+    private string? city;
+    private int newCount;
+    private readonly HashSet<Guid> requested = [];
+    private readonly Dictionary<Guid, string?> notes = new();
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        Live.DonationCreated += OnCreated;
+        Live.DonationStatusChanged += OnChanged;
+        try { org = await Api.GetMyOrganizationAsync(); } catch { /* offline */ }
+        await Load();
+    }
+
+    private async Task Load()
+    {
+        newCount = 0;
+        items = await LoadWithOfflineAsync($"ngo.available.{foodType}.{city}", () => Api.GetAvailableAsync(foodType, string.IsNullOrEmpty(city) ? null : city));
+        foreach (var d in items ?? []) notes.TryAdd(d.Id, null);
+    }
+
+    private void OnCreated(DonationDto d) => OnUi(() => newCount++);
+
+    private void OnChanged(DonationDto d) => OnUi(() =>
+    {
+        if (items is null) return;
+        if (d.Status is not (DonationStatus.Available or DonationStatus.Requested)) items.RemoveAll(x => x.Id == d.Id);
+    });
+
+    private async Task Request(DonationDto d) => await RunAsync(async () =>
+    {
+        await Api.RequestAsync(d.Id, notes.GetValueOrDefault(d.Id));
+        requested.Add(d.Id);
+    }, $"Request sent for \"{d.Title}\". You'll be notified when the donor accepts.");
+
+    public override void Dispose()
+    {
+        Live.DonationCreated -= OnCreated;
+        Live.DonationStatusChanged -= OnChanged;
+    }
+}

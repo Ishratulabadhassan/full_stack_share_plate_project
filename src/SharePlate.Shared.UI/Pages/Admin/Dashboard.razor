@@ -1,0 +1,190 @@
+@page "/admin"
+@inherits RolePage
+@inject AdminApi Api
+
+<div class="page-head">
+    <h1>Dashboard</h1>
+    <span class="live-pill @(Live.IsConnected ? "on" : "")">@(Live.IsConnected ? "● Live" : "○ Offline")</span>
+</div>
+
+<PageMessages Busy="Busy" Error="@Error" Info="@Info" />
+
+@* 1) Summary cards *@
+@if (summary is not null)
+{
+    <section class="stats">
+        <StatCard Label="Total donations" Value="@summary.TotalDonations.ToString()" />
+        <StatCard Label="Available now" Value="@summary.AvailableNow.ToString()" />
+        <StatCard Label="In progress" Value="@summary.InProgress.ToString()" />
+        <StatCard Label="Delivered" Value="@summary.Delivered.ToString()" />
+        <StatCard Label="Food rescued" Value="@($"{summary.KgRescued:0.#} kg")" />
+        <StatCard Label="People served" Value="@summary.MealsServed.ToString()" Hint="@($"{summary.VerifiedNgos} verified NGOs")" />
+    </section>
+}
+
+@* 2) Live chart (refreshes on SignalR StatsChanged) *@
+<section class="panel">
+    <div class="panel-head">
+        <h2>Donations per day</h2>
+        <select @bind="days" @bind:after="LoadChart">
+            <option value="7">Last 7 days</option>
+            <option value="14">Last 14 days</option>
+            <option value="30">Last 30 days</option>
+        </select>
+    </div>
+    <BarChart Points="chart" Title="Donations per day" Unit="donations" />
+    @if (lastLive is not null)
+    {
+        <p class="muted small">Updated live at @lastLive.Value.ToString("HH:mm:ss")</p>
+    }
+</section>
+
+@* 3) Filterable table *@
+<section class="panel">
+    <div class="panel-head">
+        <h2>All donations</h2>
+        <div class="filters">
+            <input placeholder="Search title" @bind="filterSearch" @bind:event="oninput" @bind:after="LoadTable" />
+            <select @bind="filterStatus" @bind:after="LoadTable">
+                <option value="">Any status</option>
+                @foreach (var s in Enum.GetValues<DonationStatus>())
+                {
+                    <option value="@s">@s</option>
+                }
+            </select>
+            <select @bind="filterFood" @bind:after="LoadTable">
+                <option value="">Any food</option>
+                @foreach (var t in Enum.GetValues<FoodType>())
+                {
+                    <option value="@t">@Display.Food(t)</option>
+                }
+            </select>
+            <select @bind="filterCity" @bind:after="LoadTable">
+                <option value="">Any city</option>
+                @foreach (var c in Cities.All)
+                {
+                    <option value="@c.Name">@c.Name</option>
+                }
+            </select>
+        </div>
+    </div>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr><th>Title</th><th>Food</th><th>Kg</th><th>City</th><th>Status</th><th>Listed</th><th></th></tr>
+            </thead>
+            <tbody>
+                @foreach (var d in rows)
+                {
+                    <tr>
+                        <td>@d.Title</td>
+                        <td>@Display.Food(d.FoodType)</td>
+                        <td>@d.QuantityKg.ToString("0.#")</td>
+                        <td>@d.City</td>
+                        <td><StatusBadge Status="d.Status" /></td>
+                        <td>@Display.Local(d.CreatedAt)</td>
+                        <td><button class="btn btn-ghost small" @onclick="() => ShowMatches(d)">AI matches</button></td>
+                    </tr>
+                }
+                @if (rows.Count == 0)
+                {
+                    <tr><td colspan="7" class="muted center">No donations match these filters.</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</section>
+
+@if (selected is not null)
+{
+    <section class="panel">
+        <div class="panel-head">
+            <h2>AI matches · @selected.Title</h2>
+            <div>
+                <button class="btn btn-ghost" @onclick="Rematch">Re-run agent</button>
+                <button class="btn btn-ghost" @onclick="() => selected = null">Close</button>
+            </div>
+        </div>
+        @foreach (var m in selectedMatches)
+        {
+            <div class="line">
+                <div><strong>@m.OrganizationName</strong> <span class="muted small">(@m.Source)</span><div class="muted small">@m.Reason</div></div>
+                <span class="score">@m.Score.ToString("0")</span>
+            </div>
+        }
+        @if (selectedMatches.Count == 0)
+        {
+            <p class="muted">No suggestions (no verified NGO fits, or the agent is still running).</p>
+        }
+    </section>
+}
+
+@code {
+    protected override Role? RequiredRole => Role.Admin;
+
+    private DashboardSummaryDto? summary;
+    private IReadOnlyList<BarChart.Point> chart = [];
+    private List<DonationDto> rows = [];
+    private int days = 7;
+    private DateTime? lastLive;
+
+    private string? filterSearch;
+    private DonationStatus? filterStatus;
+    private FoodType? filterFood;
+    private string? filterCity;
+
+    private DonationDto? selected;
+    private List<MatchDto> selectedMatches = [];
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        Live.StatsChanged += OnStatsChanged;
+        await RunAsync(async () =>
+        {
+            summary = await Api.GetSummaryAsync();
+            await LoadChartCore();
+            await LoadTableCore();
+        });
+    }
+
+    private void OnStatsChanged() => _ = InvokeAsync(async () =>
+    {
+        try
+        {
+            summary = await Api.GetSummaryAsync();
+            await LoadChartCore();
+            await LoadTableCore();
+            lastLive = DateTime.Now;
+        }
+        catch { /* ignore transient errors on live refresh */ }
+        StateHasChanged();
+    });
+
+    private Task LoadChart() => RunAsync(LoadChartCore);
+    private Task LoadTable() => RunAsync(LoadTableCore);
+
+    private async Task LoadChartCore()
+    {
+        var data = await Api.GetDailyAsync(days);
+        chart = data.Select(p => new BarChart.Point(p.Day.ToString("dd MMM"), p.Donations)).ToList();
+    }
+
+    private async Task LoadTableCore() =>
+        rows = await Api.GetDonationsAsync(new DonationFilter(filterStatus, filterFood,
+            string.IsNullOrEmpty(filterCity) ? null : filterCity, filterSearch));
+
+    private async Task ShowMatches(DonationDto d)
+    {
+        selected = d;
+        await RunAsync(async () => selectedMatches = await Api.GetMatchesAsync(d.Id));
+    }
+
+    private async Task Rematch() => await RunAsync(async () =>
+    {
+        await Api.RematchAsync(selected!.Id);
+        await Task.Delay(1500);
+        selectedMatches = await Api.GetMatchesAsync(selected.Id);
+    }, "Matching agent re-run.");
+
+    public override void Dispose() => Live.StatsChanged -= OnStatsChanged;
+}

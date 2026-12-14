@@ -1,0 +1,123 @@
+@page "/donor/donations"
+@inherits RolePage
+@inject DonorApi Api
+
+<div class="page-head">
+    <h1>My donations</h1>
+    <a class="btn btn-primary" href="donor/new">+ List surplus food</a>
+</div>
+
+<PageMessages Busy="Busy" Error="@Error" Info="@Info" OfflineSince="OfflineSince" />
+
+@if (donations is { Count: 0 } && !Busy)
+{
+    <div class="empty">No donations yet. List your first surplus food in under a minute.</div>
+}
+
+<div class="cards">
+    @foreach (var d in donations ?? [])
+    {
+        <article class="card">
+            <div class="card-top">
+                <h3>@d.Title</h3>
+                <StatusBadge Status="d.Status" />
+            </div>
+            <p class="muted">@Display.Food(d.FoodType) · @d.QuantityKg.ToString("0.#") kg · @d.Servings servings</p>
+            <p class="muted small">Listed @Display.Local(d.CreatedAt) · @((d.Status is DonationStatus.Available or DonationStatus.Requested) ? Display.TimeLeft(d.ExpiresAt) : "")</p>
+
+            <div class="row-actions">
+                <button class="btn btn-ghost" @onclick="() => Toggle(d.Id)">@(open == d.Id ? "Hide details" : "Requests & AI matches")</button>
+                @if (d.Status is DonationStatus.Available or DonationStatus.Requested)
+                {
+                    <button class="btn btn-danger-ghost" @onclick="() => Cancel(d.Id)">Cancel</button>
+                }
+            </div>
+
+            @if (open == d.Id)
+            {
+                <div class="details">
+                    <h4>NGO requests</h4>
+                    @if (requests.Count == 0)
+                    {
+                        <p class="muted small">No requests yet. Matched NGOs have been notified.</p>
+                    }
+                    @foreach (var r in requests)
+                    {
+                        <div class="line">
+                            <div><strong>@r.OrganizationName</strong> <StatusBadge Status="r.Status" /><div class="muted small">@r.Note</div></div>
+                            @if (r.Status == RequestStatus.Pending && (d.Status is DonationStatus.Available or DonationStatus.Requested))
+                            {
+                                <button class="btn btn-primary" @onclick="() => Accept(r.Id)">Accept</button>
+                            }
+                        </div>
+                    }
+
+                    <h4>AI suggested NGOs</h4>
+                    @if (matches.Count == 0)
+                    {
+                        <p class="muted small">The matching agent is working on it…</p>
+                    }
+                    @foreach (var mt in matches)
+                    {
+                        <div class="line">
+                            <div><strong>@mt.OrganizationName</strong><div class="muted small">@mt.Reason</div></div>
+                            <span class="score">@mt.Score.ToString("0")</span>
+                        </div>
+                    }
+                </div>
+            }
+        </article>
+    }
+</div>
+
+@code {
+    protected override Role? RequiredRole => Role.Donor;
+
+    private List<DonationDto>? donations;
+    private List<DonationRequestDto> requests = [];
+    private List<MatchDto> matches = [];
+    private Guid? open;
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        Live.DonationStatusChanged += OnStatusChanged;
+        await Load();
+    }
+
+    private async Task Load() => donations = await LoadWithOfflineAsync("donor.mine", Api.GetMineAsync);
+
+    private void OnStatusChanged(DonationDto d) => OnUi(() =>
+    {
+        var i = donations?.FindIndex(x => x.Id == d.Id) ?? -1;
+        if (i >= 0) donations![i] = d;
+        if (open == d.Id) _ = LoadDetails(d.Id);
+    });
+
+    private async Task Toggle(Guid id)
+    {
+        if (open == id) { open = null; return; }
+        open = id;
+        await LoadDetails(id);
+    }
+
+    private async Task LoadDetails(Guid id) => await RunAsync(async () =>
+    {
+        requests = await Api.GetRequestsAsync(id);
+        matches = await Api.GetMatchesAsync(id);
+    });
+
+    private async Task Accept(Guid requestId) => await RunAsync(async () =>
+    {
+        await Api.AcceptRequestAsync(requestId);
+        await Load();
+        if (open is { } id) await LoadDetails(id);
+    }, "Request accepted. The NGO has been notified to collect the food.");
+
+    private async Task Cancel(Guid id) => await RunAsync(async () =>
+    {
+        await Api.CancelAsync(id);
+        await Load();
+    }, "Donation cancelled.");
+
+    public override void Dispose() => Live.DonationStatusChanged -= OnStatusChanged;
+}

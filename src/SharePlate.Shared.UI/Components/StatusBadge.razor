@@ -1,0 +1,21 @@
+<span class="badge badge-@Css">@Text</span>
+
+@code {
+    [Parameter] public object? Status { get; set; }
+
+    private string Text => Status?.ToString() switch
+    {
+        "PickedUp" => "Picked up",
+        "CookedMeal" => "Cooked meal",
+        var s => s ?? ""
+    };
+
+    private string Css => Status?.ToString() switch
+    {
+        "Available" or "Pending" or "Scheduled" => "green",
+        "Requested" or "Assigned" or "PickedUp" => "amber",
+        "Delivered" or "Accepted" => "blue",
+        "Expired" or "Cancelled" or "Rejected" => "grey",
+        _ => "grey"
+    };
+}

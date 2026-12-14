@@ -1,0 +1,60 @@
+@page "/ngo/pickups"
+@inherits RolePage
+@inject NgoApi Api
+
+<h1>Pickups &amp; history</h1>
+<PageMessages Busy="Busy" Error="@Error" Info="@Info" OfflineSince="OfflineSince" />
+
+@if (items is { Count: 0 } && !Busy)
+{
+    <div class="empty">No pickups yet. When a donor accepts your request it appears here.</div>
+}
+
+<div class="cards">
+    @foreach (var p in items ?? [])
+    {
+        <article class="card">
+            <div class="card-top">
+                <h3>@p.DonationTitle</h3>
+                <StatusBadge Status="p.Status" />
+            </div>
+            <p class="muted">@p.QuantityKg.ToString("0.#") kg · @p.PickupAddress</p>
+            <ol class="timeline">
+                <li class="done">Scheduled @Display.Local(p.ScheduledAt)</li>
+                <li class="@(p.PickedUpAt is null ? "" : "done")">Picked up @(p.PickedUpAt is { } a ? Display.Local(a) : "")</li>
+                <li class="@(p.DeliveredAt is null ? "" : "done")">Delivered @(p.DeliveredAt is { } b ? $"{Display.Local(b)} · {p.BeneficiariesServed} people served" : "")</li>
+            </ol>
+            <div class="row-actions">
+                @if (p.Status == PickupStatus.Scheduled)
+                {
+                    <button class="btn btn-primary" @onclick="() => PickedUp(p.Id)">Mark picked up</button>
+                }
+                else if (p.Status == PickupStatus.PickedUp)
+                {
+                    <input type="number" min="0" class="note" placeholder="People served" @bind="served" />
+                    <button class="btn btn-primary" @onclick="() => Delivered(p.Id)">Mark delivered</button>
+                }
+            </div>
+        </article>
+    }
+</div>
+
+@code {
+    protected override Role? RequiredRole => Role.Ngo;
+
+    private List<PickupDto>? items;
+    private int served;
+
+    protected override Task OnPageInitializedAsync() => Load();
+
+    private async Task Load() => items = await LoadWithOfflineAsync("ngo.pickups", Api.GetPickupsAsync);
+
+    private async Task PickedUp(Guid id) => await RunAsync(async () => { await Api.MarkPickedUpAsync(id); await Load(); }, "Marked as picked up.");
+
+    private async Task Delivered(Guid id) => await RunAsync(async () =>
+    {
+        await Api.MarkDeliveredAsync(id, served);
+        served = 0;
+        await Load();
+    }, "Delivered. Thank you for feeding people!");
+}

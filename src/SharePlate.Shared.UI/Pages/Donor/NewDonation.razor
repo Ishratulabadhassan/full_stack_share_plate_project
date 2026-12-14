@@ -1,0 +1,74 @@
+@page "/donor/new"
+@inherits RolePage
+@inject DonorApi Api
+
+<h1>List surplus food</h1>
+<p class="muted">The AI matching agent will notify the best-fit nearby NGOs as soon as you post.</p>
+
+<EditForm Model="m" OnValidSubmit="Submit" FormName="new-donation" class="form-card">
+    <div class="grid-2">
+        <label>What is it? <InputText @bind-Value="m.Title" placeholder="e.g. 40 boxes of chicken biryani" /></label>
+        <label>
+            Food type
+            <InputSelect @bind-Value="m.FoodType">
+                @foreach (var t in Enum.GetValues<FoodType>())
+                {
+                    <option value="@t">@Display.Food(t)</option>
+                }
+            </InputSelect>
+        </label>
+        <label>Quantity (kg) <InputNumber @bind-Value="m.QuantityKg" step="0.5" /></label>
+        <label>Servings (approx.) <InputNumber @bind-Value="m.Servings" /></label>
+        <label>Prepared at <InputDate Type="InputDateType.DateTimeLocal" @bind-Value="m.PreparedAt" /></label>
+        <label>Safe to eat until <InputDate Type="InputDateType.DateTimeLocal" @bind-Value="m.ExpiresAt" /></label>
+        <label>Pickup address <InputText @bind-Value="m.PickupAddress" /></label>
+        <label>
+            City
+            <InputSelect @bind-Value="m.City" @bind-Value:after="CityChanged">
+                @foreach (var c in Cities.All)
+                {
+                    <option value="@c.Name">@c.Name</option>
+                }
+            </InputSelect>
+        </label>
+        <label>Latitude <InputNumber @bind-Value="m.Latitude" step="any" /></label>
+        <label>Longitude <InputNumber @bind-Value="m.Longitude" step="any" /></label>
+    </div>
+    <label>Notes for NGOs <InputTextArea @bind-Value="m.Description" rows="3" placeholder="Packaging, allergens, best entrance for pickup…" /></label>
+
+    <PageMessages Busy="Busy" Error="@Error" Info="@Info" />
+    <button class="btn btn-primary" disabled="@Busy">Post donation</button>
+</EditForm>
+
+@code {
+    protected override Role? RequiredRole => Role.Donor;
+
+    private readonly FormModel m = new();
+
+    private sealed class FormModel
+    {
+        public string Title { get; set; } = "";
+        public string? Description { get; set; }
+        public FoodType FoodType { get; set; } = FoodType.CookedMeal;
+        public double QuantityKg { get; set; } = 10;
+        public int Servings { get; set; } = 30;
+        public DateTime PreparedAt { get; set; } = DateTime.Now;
+        public DateTime ExpiresAt { get; set; } = DateTime.Now.AddHours(4);
+        public string PickupAddress { get; set; } = "";
+        public string City { get; set; } = "Islamabad";
+        public double Latitude { get; set; } = 33.6844;
+        public double Longitude { get; set; } = 73.0479;
+    }
+
+    private void CityChanged() => (m.Latitude, m.Longitude) = Cities.Coordinates(m.City);
+
+    private async Task Submit() => await RunAsync(async () =>
+    {
+        // Form times are local; convert to UTC before sending.
+        await Api.CreateAsync(new CreateDonationRequest(m.Title, m.Description, m.FoodType, m.QuantityKg, m.Servings,
+            DateTime.SpecifyKind(m.PreparedAt, DateTimeKind.Local).ToUniversalTime(),
+            DateTime.SpecifyKind(m.ExpiresAt, DateTimeKind.Local).ToUniversalTime(),
+            m.PickupAddress, m.City, m.Latitude, m.Longitude));
+        Nav.NavigateTo("donor/donations");
+    });
+}

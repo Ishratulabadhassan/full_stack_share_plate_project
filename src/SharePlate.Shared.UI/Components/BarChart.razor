@@ -1,0 +1,56 @@
+@* Dependency-free SVG bar chart (no JS chart library needed). *@
+<div class="chart">
+    @if (Points.Count == 0)
+    {
+        <div class="empty">No data yet.</div>
+    }
+    else
+    {
+        <svg viewBox="0 0 @Width @Height" role="img" aria-label="@Title">
+            <title>@Title</title>
+            @for (int i = 0; i <= 4; i++)
+            {
+                var y = Top + PlotHeight * i / 4.0;
+                <g>
+                    <line x1="@Left" y1="@F(y)" x2="@(Width - 8)" y2="@F(y)" class="grid" />
+                    <text x="@(Left - 6)" y="@F(y + 4)" text-anchor="end" class="axis">@F0(Max * (4 - i) / 4.0)</text>
+                </g>
+            }
+            @for (int i = 0; i < Points.Count; i++)
+            {
+                var p = Points[i];
+                var h = Max == 0 ? 0 : PlotHeight * p.Value / Max;
+                var x = Left + i * Slot + Slot * 0.18;
+                <g>
+                    <rect x="@F(x)" y="@F(Top + PlotHeight - h)" width="@F(Slot * 0.64)" height="@F(h)" rx="3" class="bar">
+                        <title>@p.Label: @F0(p.Value) @Unit</title>
+                    </rect>
+                    <text x="@F(x + Slot * 0.32)" y="@(Height - 6)" text-anchor="middle" class="axis">@p.Label</text>
+                </g>
+            }
+        </svg>
+    }
+</div>
+
+@code {
+    public record Point(string Label, double Value);
+
+    [Parameter] public IReadOnlyList<Point> Points { get; set; } = [];
+    [Parameter] public string Title { get; set; } = "Chart";
+    [Parameter] public string Unit { get; set; } = "";
+
+    private const int Width = 640, Height = 240, Left = 44, Top = 12;
+    private const int PlotHeight = Height - Top - 28;
+    private double Slot => (Width - Left - 8) / (double)Math.Max(1, Points.Count);
+    private double Max
+    {
+        get
+        {
+            var m = Points.Count == 0 ? 0 : Points.Max(p => p.Value);
+            return m <= 0 ? 4 : Math.Ceiling(m / 4) * 4;
+        }
+    }
+
+    private static string F(double v) => v.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+    private static string F0(double v) => v.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
+}

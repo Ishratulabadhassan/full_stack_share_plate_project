@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>SharePlate Dashboard</title>
+    <base href="/" />
+    <meta name="theme-color" content="#12352a" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="icon" type="image/png" href="icon-192.png" />
+    <link rel="apple-touch-icon" href="icon-192.png" />
+    <link rel="stylesheet" href="_content/SharePlate.Shared.UI/css/shareplate.css" />
+    <style>
+        .boot { min-height: 100vh; display: grid; place-items: center; font-family: system-ui, sans-serif; color: #1d5c45; }
+        #blazor-error-ui { display: none; position: fixed; bottom: 0; left: 0; right: 0; background: #fcebea; color: #b3261e; padding: .7rem 1rem; z-index: 10; }
+        #blazor-error-ui .dismiss { float: right; cursor: pointer; }
+    </style>
+</head>
+<body>
+    <div id="app"><div class="boot">Loading SharePlate…</div></div>
+    <div id="blazor-error-ui">
+        Something went wrong. <a href="" class="reload">Reload</a> <span class="dismiss">✕</span>
+    </div>
+    <script src="_framework/blazor.webassembly.js"></script>
+    <script>navigator.serviceWorker.register('service-worker.js');</script>
+</body>
+</html>

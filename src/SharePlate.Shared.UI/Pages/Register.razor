@@ -1,0 +1,110 @@
+@page "/register"
+@inject AuthApi Api
+@inject AuthSession Session
+@inject NavigationManager Nav
+
+<div class="auth-wrap">
+    <section class="auth-card wide">
+        <h1>Create your account</h1>
+
+        <div class="segmented" role="tablist">
+            <button class="@(m.Role == Role.Donor ? "on" : "")" @onclick="() => m.Role = Role.Donor">I donate food</button>
+            <button class="@(m.Role == Role.Ngo ? "on" : "")" @onclick="() => m.Role = Role.Ngo">We are an NGO</button>
+        </div>
+
+        <EditForm Model="m" OnValidSubmit="Submit" FormName="register">
+            <div class="grid-2">
+                <label>@(m.Role == Role.Ngo ? "Contact person" : "Restaurant / donor name") <InputText @bind-Value="m.FullName" /></label>
+                <label>Phone <InputText @bind-Value="m.Phone" /></label>
+                <label>Email <InputText @bind-Value="m.Email" type="email" /></label>
+                <label>Password (8+ characters) <InputText @bind-Value="m.Password" type="password" /></label>
+                <label>
+                    City
+                    <InputSelect @bind-Value="m.City" @bind-Value:after="CityChanged">
+                        @foreach (var c in Cities.All)
+                        {
+                            <option value="@c.Name">@c.Name</option>
+                        }
+                    </InputSelect>
+                </label>
+                <div class="grid-2 tight">
+                    <label>Latitude <InputNumber @bind-Value="m.Latitude" step="any" /></label>
+                    <label>Longitude <InputNumber @bind-Value="m.Longitude" step="any" /></label>
+                </div>
+            </div>
+
+            @if (m.Role == Role.Ngo)
+            {
+                <h2>NGO details</h2>
+                <div class="grid-2">
+                    <label>Organization name <InputText @bind-Value="m.OrganizationName" /></label>
+                    <label>Capacity (kg per day) <InputNumber @bind-Value="m.CapacityKgPerDay" /></label>
+                    <label>Pickup from (hour, 0–23) <InputNumber @bind-Value="m.PickupStartHour" /></label>
+                    <label>Pickup until (hour, 1–24) <InputNumber @bind-Value="m.PickupEndHour" /></label>
+                </div>
+                <fieldset class="chips">
+                    <legend>Food you accept</legend>
+                    @foreach (var t in Enum.GetValues<FoodType>())
+                    {
+                        <label class="chip @(m.FoodTypes.Contains(t) ? "on" : "")">
+                            <input type="checkbox" checked="@m.FoodTypes.Contains(t)" @onchange="() => Toggle(t)" /> @Display.Food(t)
+                        </label>
+                    }
+                </fieldset>
+                <label>About your NGO <InputTextArea @bind-Value="m.Description" rows="2" /></label>
+                <p class="muted small">An admin verifies new NGOs before they can request food.</p>
+            }
+
+            <PageMessages Busy="busy" Error="@error" />
+            <button class="btn btn-primary btn-block" disabled="@busy">Create account</button>
+        </EditForm>
+        <p class="muted center">Already registered? <a href="login">Sign in</a></p>
+    </section>
+</div>
+
+@code {
+    private readonly RegisterModel m = new();
+    private bool busy;
+    private string? error;
+
+    private sealed class RegisterModel
+    {
+        public Role Role { get; set; } = Role.Donor;
+        public string FullName { get; set; } = "";
+        public string Email { get; set; } = "";
+        public string Password { get; set; } = "";
+        public string? Phone { get; set; }
+        public string City { get; set; } = "Islamabad";
+        public double Latitude { get; set; } = 33.6844;
+        public double Longitude { get; set; } = 73.0479;
+        public string? OrganizationName { get; set; }
+        public double CapacityKgPerDay { get; set; } = 50;
+        public int PickupStartHour { get; set; } = 9;
+        public int PickupEndHour { get; set; } = 21;
+        public HashSet<FoodType> FoodTypes { get; } = [FoodType.CookedMeal];
+        public string? Description { get; set; }
+    }
+
+    private void CityChanged() => (m.Latitude, m.Longitude) = Cities.Coordinates(m.City);
+
+    private void Toggle(FoodType t)
+    {
+        if (!m.FoodTypes.Remove(t)) m.FoodTypes.Add(t);
+    }
+
+    private async Task Submit()
+    {
+        busy = true; error = null;
+        try
+        {
+            var request = new RegisterRequest(m.FullName, m.Email, m.Password, m.Role, m.City, m.Latitude, m.Longitude, m.Phone,
+                m.OrganizationName, m.CapacityKgPerDay, m.FoodTypes.ToList(), m.PickupStartHour, m.PickupEndHour, m.Description);
+            var auth = await Api.RegisterAsync(request);
+            await Session.SignInAsync(auth);
+            Nav.NavigateTo(Session.HomePath, replace: true);
+        }
+        catch (ApiException ex) { error = ex.Message; }
+        catch (HttpRequestException) { error = "Cannot reach the server."; }
+        finally { busy = false; }
+    }
+}

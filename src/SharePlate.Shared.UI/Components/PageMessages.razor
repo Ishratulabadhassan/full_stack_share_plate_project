@@ -1,0 +1,23 @@
+@if (Busy)
+{
+    <div class="msg msg-info"><span class="spinner"></span> Loading…</div>
+}
+@if (OfflineSince is not null)
+{
+    <div class="msg msg-warn">Offline — showing data saved @OfflineSince.Value.ToLocalTime().ToString("dd MMM, HH:mm").</div>
+}
+@if (!string.IsNullOrEmpty(Error))
+{
+    <div class="msg msg-error">@Error</div>
+}
+@if (!string.IsNullOrEmpty(Info))
+{
+    <div class="msg msg-ok">@Info</div>
+}
+
+@code {
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public string? Error { get; set; }
+    [Parameter] public string? Info { get; set; }
+    [Parameter] public DateTime? OfflineSince { get; set; }
+}

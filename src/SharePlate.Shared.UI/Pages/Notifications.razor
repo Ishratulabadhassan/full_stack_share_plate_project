@@ -1,0 +1,28 @@
+@page "/notifications"
+@inherits RolePage
+@inject NotificationApi Api
+
+<h1>Alerts</h1>
+<PageMessages Busy="Busy" Error="@Error" OfflineSince="OfflineSince" />
+
+@if (items is { Count: 0 } && !Busy)
+{
+    <div class="empty">No alerts yet.</div>
+}
+<ul class="alerts">
+    @foreach (var n in items ?? [])
+    {
+        <li>
+            <strong>@n.Title</strong>
+            <span>@n.Message</span>
+            <time class="muted small">@Display.Local(n.CreatedAt)</time>
+        </li>
+    }
+</ul>
+
+@code {
+    private List<NotificationDto>? items;
+
+    protected override async Task OnPageInitializedAsync() =>
+        items = await LoadWithOfflineAsync("alerts", Api.GetMineAsync);
+}

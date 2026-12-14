@@ -1,0 +1,9 @@
+**/bin/
+**/obj/
+**/.vs/
+**/*.user
+.env
+src/SharePlate.Mobile/
+src/SharePlate.Web/
+src/SharePlate.Shared.UI/
+tests/
